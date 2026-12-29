@@ -1,0 +1,213 @@
+blueprint:
+  name: Zigbee2MQTT Rotary Wheel Light Control (Action & Event)
+  description: >-
+    Controls lights or light groups using a Zigbee2MQTT rotary wheel (e.g. Tuya Smart Knob).
+    Supports plain-text and JSON payloads across both /action and /event topics,
+    single/toggle power, double-press mode switching, and brightness or hue rotation.
+  domain: automation
+  input:
+    z2m_device_name:
+      name: Zigbee2MQTT Device Name
+      description: Friendly name of the rotary wheel in Zigbee2MQTT (e.g. Red or Blue). Matching is case-insensitive.
+      default: Red
+      selector:
+        text: {}
+
+    z2m_base_topic:
+      name: Zigbee2MQTT Base Topic
+      description: MQTT base topic configured in Zigbee2MQTT.
+      default: zigbee2mqtt
+      selector:
+        text: {}
+
+    target_lights:
+      name: Target Lights
+      description: Lights or light groups controlled by this wheel.
+      selector:
+        target:
+          entity:
+            domain: light
+
+    mode_helper:
+      name: Brightness / Color Mode Helper (Optional)
+      description: >-
+        An input_select helper with 'Brightness' and 'Color' options.
+        Double-pressing the wheel toggles this helper. Leave empty for brightness-only control.
+      default: ""
+      selector:
+        entity:
+          domain: input_select
+
+    reference_color_light:
+      name: Reference Color Light (Optional)
+      description: >-
+        Single RGB light used to read the current hue before stepping color.
+        If left empty or off, the blueprint tracks hue in a variable per automation run.
+      default: ""
+      selector:
+        entity:
+          domain: light
+
+    brightness_step:
+      name: Brightness Step (%)
+      description: Percentage step per rotation click.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50
+          unit_of_measurement: "%"
+          mode: slider
+
+    hue_step:
+      name: Color Hue Step (degrees)
+      description: Hue rotation step in degrees (0-360) per click when in Color mode.
+      default: 30
+      selector:
+        number:
+          min: 5
+          max: 120
+          unit_of_measurement: "°"
+          mode: slider
+
+mode: queued
+max: 10
+
+variables:
+  device_name_input: !input z2m_device_name
+  base_topic_input: !input z2m_base_topic
+  mode_helper_entity: !input mode_helper
+  ref_light: !input reference_color_light
+  b_step: !input brightness_step
+  h_step: !input hue_step
+  last_hue: 0
+
+triggers:
+  - trigger: mqtt
+    topic: "zigbee2mqtt/+/action"
+    id: wheel_action
+  - trigger: mqtt
+    topic: "zigbee2mqtt/+/event"
+    id: wheel_event
+
+conditions:
+  - condition: template
+    value_template: >
+      {% set parts = trigger.topic.split('/') %}
+      {% set expected_device = (device_name_input | default('', true)) | string | trim | lower %}
+      {% set expected_base = (base_topic_input | default('zigbee2mqtt', true)) | string | trim %}
+      {{
+        parts | length >= 3
+        and parts[0] == expected_base
+        and (parts[1] | lower) == expected_device
+        and trigger.payload not in ['', 'null', 'None']
+      }}
+
+actions:
+  - variables:
+      raw_payload: "{{ trigger.payload | trim }}"
+      is_json: "{{ raw_payload.startswith('{') and raw_payload.endswith('}') }}"
+      json_data: "{{ (raw_payload | from_json) if is_json else {} }}"
+      parsed_action: >-
+        {% if is_json %}
+          {{ json_data.get('action') or json_data.get('type') or json_data.get('event') or '' }}
+        {% else %}
+          {{ raw_payload }}
+        {% endif %}
+      action: "{{ (parsed_action | string | lower).strip() }}"
+      helper_valid: >-
+        {{
+          mode_helper_entity is string
+          and mode_helper_entity not in ['', 'none', 'None', 'unknown', 'unavailable']
+          and states(mode_helper_entity) not in ['unknown', 'unavailable', 'none', '']
+        }}
+      ref_hs: >-
+        {% if ref_light is string and ref_light not in ['', 'none', 'None', 'unknown', 'unavailable'] %}
+          {{ state_attr(ref_light, 'hs_color') }}
+        {% else %}
+          none
+        {% endif %}
+      current_hue: >-
+        {% if ref_hs is sequence and (ref_hs | length) >= 1 %}
+          {{ ref_hs[0] | float(last_hue) }}
+        {% else %}
+          {{ last_hue | float(0) }}
+        {% endif %}
+      is_color_mode: >-
+        {% if helper_valid %}
+          {{ (states(mode_helper_entity) | lower) in ['color', 'hue', 'rgb'] }}
+        {% else %}
+          false
+        {% endif %}
+
+  - choose:
+      # 1. Double press -> Switch mode helper between Color and Brightness
+      - conditions:
+          - condition: template
+            value_template: "{{ 'double' in action and helper_valid }}"
+        sequence:
+          - action: input_select.select_option
+            target:
+              entity_id: "{{ mode_helper_entity }}"
+            data:
+              option: "{{ 'Brightness' if (states(mode_helper_entity) | lower) in ['color', 'hue', 'rgb'] else 'Color' }}"
+
+      # 2. Single / toggle -> Toggle On/Off
+      - conditions:
+          - condition: template
+            value_template: "{{ action in ['single', 'toggle', 'on', 'off', 'button_single', 'press'] }}"
+        sequence:
+          - action: light.toggle
+            target: !input target_lights
+
+      # 3. Rotate Up -> Hue +step in Color mode, Brightness +step otherwise
+      - conditions:
+          - condition: template
+            value_template: "{{ action in ['brightness_step_up', 'rotate_right', 'brightness_move_up', 'step_up'] or 'right' in action }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ is_color_mode }}"
+            then:
+              - variables:
+                  next_hue: "{{ ((current_hue + (h_step | float)) % 360) | round(0) }}"
+                  last_hue: "{{ next_hue }}"
+              - action: light.turn_on
+                target: !input target_lights
+                data:
+                  hs_color:
+                    - "{{ next_hue }}"
+                    - 100
+                  transition: 0.2
+            else:
+              - action: light.turn_on
+                target: !input target_lights
+                data:
+                  brightness_step_pct: "{{ b_step | int }}"
+                  transition: 0.2
+
+      # 4. Rotate Down -> Hue -step in Color mode, Brightness -step otherwise
+      - conditions:
+          - condition: template
+            value_template: "{{ action in ['brightness_step_down', 'rotate_left', 'brightness_move_down', 'step_down'] or 'left' in action }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ is_color_mode }}"
+            then:
+              - variables:
+                  next_hue: "{{ ((current_hue - (h_step | float)) % 360) | round(0) }}"
+                  last_hue: "{{ next_hue }}"
+              - action: light.turn_on
+                target: !input target_lights
+                data:
+                  hs_color:
+                    - "{{ next_hue }}"
+                    - 100
+                  transition: 0.2
+            else:
+              - action: light.turn_on
+                target: !input target_lights
+                data:
+                  brightness_step_pct: "{{ -(b_step | int) }}"
+                  transition: 0.2
