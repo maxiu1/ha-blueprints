@@ -9,8 +9,8 @@ blueprint:
   input:
     mqtt_topic:
       name: Zigbee2MQTT Device Topic
-      description: The base MQTT topic of your knob (e.g., zigbee2mqtt/Red or zigbee2mqtt/Blue).
-      default: zigbee2mqtt/my_knob
+      description: The base MQTT topic of your knob (e.g., zigbee2mqtt/RED or zigbee2mqtt/Blue).
+      default: zigbee2mqtt/RED
       selector:
         text:
     target_light:
