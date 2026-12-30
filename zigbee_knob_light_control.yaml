@@ -1,9 +1,9 @@
 blueprint:
-  name: Zigbee Knob - Light Control (On/Off, Brightness, Hue)
+  name: Zigbee Knob - Light Control (On/Off, Brightness, Color Temperature)
   description: >
     Control any light with a Zigbee2MQTT rotary knob.
     Single press toggles On/Off.
-    Double press switches rotation mode between Brightness and Color Hue.
+    Double press switches rotation mode between Brightness and Color Temperature.
     Rotate left/right adjusts the selected mode.
   domain: automation
   input:
@@ -20,8 +20,8 @@ blueprint:
         entity:
           domain: light
     mode_helper:
-      name: Mode Toggle Helper (Brightness vs Hue)
-      description: An input_boolean helper used to track whether rotation adjusts Brightness (off) or Hue (on).
+      name: Mode Toggle Helper (Brightness vs Color Temperature)
+      description: An input_boolean helper used to track whether rotation adjusts Brightness (off) or Color Temperature (on).
       selector:
         entity:
           domain: input_boolean
@@ -58,15 +58,15 @@ blueprint:
           min: 1
           max: 50
           unit_of_measurement: "%"
-    hue_step:
-      name: Hue Step (degrees)
-      description: Color wheel degrees (0-360) to shift per rotation step.
-      default: 15
+    color_temp_step:
+      name: Color Temperature Step (Kelvin)
+      description: Kelvin to adjust per rotation step.
+      default: 500
       selector:
         number:
-          min: 5
-          max: 60
-          unit_of_measurement: "°"
+          min: 100
+          max: 1000
+          unit_of_measurement: "K"
 
 mode: queued
 max: 10
@@ -84,7 +84,7 @@ variables:
   target_light: !input target_light
   mode_helper: !input mode_helper
   b_step: !input brightness_step
-  h_step: !input hue_step
+  ct_step: !input color_temp_step
 
 condition:
   - condition: template
@@ -101,7 +101,7 @@ action:
             target:
               entity_id: "{{ target_light }}"
 
-      # 2. Double press -> Switch between Brightness and Hue mode
+      # 2. Double press -> Switch between Brightness and Color Temperature mode
       - conditions:
           - condition: template
             value_template: "{{ payload_action == act_mode }}"
@@ -134,7 +134,7 @@ action:
               brightness_step_pct: "{{ -b_step }}"
               transition: 0.2
 
-      # 5. Rotate Right -> Hue UP (wrap around 360)
+      # 5. Rotate Right -> Color Temperature UP
       - conditions:
           - condition: template
             value_template: "{{ payload_action == act_right and is_state(mode_helper, 'on') }}"
@@ -143,12 +143,15 @@ action:
             target:
               entity_id: "{{ target_light }}"
             data:
-              hs_color:
-                - "{{ ((((state_attr(target_light, 'hs_color') or [0, 100])[0] | float(0)) + h_step) % 360) }}"
-                - "{{ (state_attr(target_light, 'hs_color') or [0, 100])[1] | float(100) }}"
+              color_temp_kelvin: >-
+                {{ [
+                  ((state_attr(target_light, 'color_temp_kelvin') | float(3000)) + ct_step)
+                  | int,
+                  (state_attr(target_light, 'max_color_temp_kelvin') | float(6500)) | int
+                ] | min }}
               transition: 0.2
 
-      # 6. Rotate Left -> Hue DOWN (wrap around 360)
+      # 6. Rotate Left -> Color Temperature DOWN
       - conditions:
           - condition: template
             value_template: "{{ payload_action == act_left and is_state(mode_helper, 'on') }}"
@@ -157,7 +160,10 @@ action:
             target:
               entity_id: "{{ target_light }}"
             data:
-              hs_color:
-                - "{{ ((((state_attr(target_light, 'hs_color') or [0, 100])[0] | float(0)) - h_step) % 360) }}"
-                - "{{ (state_attr(target_light, 'hs_color') or [0, 100])[1] | float(100) }}"
+              color_temp_kelvin: >-
+                {{ [
+                  ((state_attr(target_light, 'color_temp_kelvin') | float(3000)) - ct_step)
+                  | int,
+                  (state_attr(target_light, 'min_color_temp_kelvin') | float(2000)) | int
+                ] | max }}
               transition: 0.2
