@@ -144,8 +144,8 @@ action:
               entity_id: "{{ target_light }}"
             data:
               hs_color:
-                - "{{ ((state_attr(target_light, 'hs_color')[0] | default(0)) + h_step) % 360 }}"
-                - "{{ state_attr(target_light, 'hs_color')[1] | default(100) }}"
+                - "{{ ((((state_attr(target_light, 'hs_color') or [0, 100])[0] | float(0)) + h_step) % 360) }}"
+                - "{{ (state_attr(target_light, 'hs_color') or [0, 100])[1] | float(100) }}"
               transition: 0.2
 
       # 6. Rotate Left -> Hue DOWN (wrap around 360)
@@ -158,6 +158,6 @@ action:
               entity_id: "{{ target_light }}"
             data:
               hs_color:
-                - "{{ ((state_attr(target_light, 'hs_color')[0] | default(0)) - h_step) % 360 }}"
-                - "{{ state_attr(target_light, 'hs_color')[1] | default(100) }}"
+                - "{{ ((((state_attr(target_light, 'hs_color') or [0, 100])[0] | float(0)) - h_step) % 360) }}"
+                - "{{ (state_attr(target_light, 'hs_color') or [0, 100])[1] | float(100) }}"
               transition: 0.2
