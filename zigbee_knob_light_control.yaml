@@ -71,6 +71,10 @@ variables:
   action_name: "{{ trigger.payload_json.action | default('') }}"
   target: !input target_light
   mode_entity: !input mode_helper
+  act_toggle: !input action_toggle
+  act_mode_switch: !input action_mode_switch
+  act_rotate_right: !input action_rotate_right
+  act_rotate_left: !input action_rotate_left
   brightness_step: !input brightness_step
   color_step: !input hue_step
 
@@ -82,7 +86,7 @@ action:
   - choose:
       - conditions:
           - condition: template
-            value_template: "{{ action_name == !input action_toggle }}"
+            value_template: "{{ action_name == act_toggle }}"
         sequence:
           - service: light.toggle
             target:
@@ -90,7 +94,7 @@ action:
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == !input action_mode_switch }}"
+            value_template: "{{ action_name == act_mode_switch }}"
         sequence:
           - service: input_boolean.toggle
             target:
@@ -98,18 +102,18 @@ action:
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == !input action_rotate_right and is_state(mode_entity, 'off') }}"
+            value_template: "{{ action_name == act_rotate_right and is_state(mode_entity, 'off') }}"
         sequence:
           - service: light.turn_on
             target:
               entity_id: !input target_light
             data:
-              brightness_step_pct: !input brightness_step
+              brightness_step_pct: "{{ brightness_step }}"
               transition: 0.2
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == !input action_rotate_left and is_state(mode_entity, 'off') }}"
+            value_template: "{{ action_name == act_rotate_left and is_state(mode_entity, 'off') }}"
         sequence:
           - service: light.turn_on
             target:
@@ -120,7 +124,7 @@ action:
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == !input action_rotate_right and is_state(mode_entity, 'on') }}"
+            value_template: "{{ action_name == act_rotate_right and is_state(mode_entity, 'on') }}"
         sequence:
           - service: light.turn_on
             target:
@@ -134,7 +138,7 @@ action:
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == !input action_rotate_left and is_state(mode_entity, 'on') }}"
+            value_template: "{{ action_name == act_rotate_left and is_state(mode_entity, 'on') }}"
         sequence:
           - service: light.turn_on
             target:
