@@ -143,6 +143,11 @@ action:
             target:
               entity_id: "{{ target_light }}"
             data:
+              effect: Solid
+          - service: light.turn_on
+            target:
+              entity_id: "{{ target_light }}"
+            data:
               hs_color:
                 - "{{ ((((state_attr(target_light, 'hs_color') or [0, 100])[0] | float(0)) + h_step) % 360) }}"
                 - "{{ (state_attr(target_light, 'hs_color') or [0, 100])[1] | float(100) }}"
@@ -153,6 +158,11 @@ action:
           - condition: template
             value_template: "{{ payload_action == act_left and is_state(mode_helper, 'on') }}"
         sequence:
+          - service: light.turn_on
+            target:
+              entity_id: "{{ target_light }}"
+            data:
+              effect: Solid
           - service: light.turn_on
             target:
               entity_id: "{{ target_light }}"
