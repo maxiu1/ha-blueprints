@@ -1,57 +1,50 @@
 blueprint:
-  name: Zigbee Knob - Light Control (On/Off, Brightness, RGB Hue)
+  name: Zigbee Knob - WLED RGB Light
   description: >
     Control an RGB light with a Zigbee2MQTT rotary knob.
-    Single press toggles On/Off.
-    Double press switches rotation mode between Brightness and RGB Hue.
-    Rotate left/right adjusts the selected mode.
+    Press toggles the light. Double press switches between brightness and color mode.
+    Rotate to adjust brightness or cycle the RGB hue.
   domain: automation
   input:
     mqtt_topic:
       name: Zigbee2MQTT Device Topic
-      description: The base MQTT topic of your knob (e.g., zigbee2mqtt/RED or zigbee2mqtt/Blue).
+      description: Device topic, such as zigbee2mqtt/RED.
       default: zigbee2mqtt/RED
       selector:
         text:
     target_light:
-      name: Target Light
-      description: The RGB light entity to control.
+      name: RGB Light
       selector:
         entity:
           domain: light
     mode_helper:
-      name: Mode Toggle Helper (Brightness vs RGB Hue)
-      description: An input_boolean helper used to track whether rotation adjusts Brightness (off) or RGB Hue (on).
+      name: Brightness/Color Mode Helper
+      description: Input boolean; off means brightness, on means color.
       selector:
         entity:
           domain: input_boolean
     action_toggle:
-      name: Action - Single Press (On/Off)
-      description: MQTT action payload for single press.
+      name: Toggle Action
       default: toggle
       selector:
         text:
     action_mode_switch:
-      name: Action - Double Press (Switch Mode)
-      description: MQTT action payload for double press.
+      name: Double-Press Action
       default: doubble
       selector:
         text:
     action_rotate_right:
-      name: Action - Rotate Right (Increase)
-      description: MQTT action payload for clockwise rotation.
+      name: Rotate Right Action
       default: brightness_step_up
       selector:
         text:
     action_rotate_left:
-      name: Action - Rotate Left (Decrease)
-      description: MQTT action payload for counter-clockwise rotation.
+      name: Rotate Left Action
       default: brightness_step_down
       selector:
         text:
     brightness_step:
       name: Brightness Step (%)
-      description: Percentage to increase/decrease brightness per rotation step.
       default: 10
       selector:
         number:
@@ -59,8 +52,7 @@ blueprint:
           max: 50
           unit_of_measurement: "%"
     hue_step:
-      name: RGB Hue Step (degrees)
-      description: Hue degrees to shift per rotation step.
+      name: Color Step (degrees)
       default: 15
       selector:
         number:
@@ -76,98 +68,80 @@ trigger:
     topic: !input mqtt_topic
 
 variables:
-  payload_action: "{{ trigger.payload_json.action | default('') }}"
-  act_toggle: !input action_toggle
-  act_mode: !input action_mode_switch
-  act_right: !input action_rotate_right
-  act_left: !input action_rotate_left
-  target_light: !input target_light
-  mode_helper: !input mode_helper
-  b_step: !input brightness_step
-  h_step: !input hue_step
+  action_name: "{{ trigger.payload_json.action | default('') }}"
+  target: !input target_light
+  mode_entity: !input mode_helper
+  brightness_step: !input brightness_step
+  color_step: !input hue_step
 
 condition:
   - condition: template
-    value_template: "{{ payload_action != '' }}"
+    value_template: "{{ action_name != '' }}"
 
 action:
   - choose:
-      # 1. Single press -> Toggle Light
       - conditions:
           - condition: template
-            value_template: "{{ payload_action == act_toggle }}"
+            value_template: "{{ action_name == !input action_toggle }}"
         sequence:
           - service: light.toggle
             target:
-              entity_id: "{{ target_light }}"
+              entity_id: !input target_light
 
-      # 2. Double press -> Switch between Brightness and RGB Hue mode
       - conditions:
           - condition: template
-            value_template: "{{ payload_action == act_mode }}"
+            value_template: "{{ action_name == !input action_mode_switch }}"
         sequence:
           - service: input_boolean.toggle
             target:
-              entity_id: "{{ mode_helper }}"
+              entity_id: !input mode_helper
 
-      # 3. Rotate Right -> Brightness UP
       - conditions:
           - condition: template
-            value_template: "{{ payload_action == act_right and is_state(mode_helper, 'off') }}"
+            value_template: "{{ action_name == !input action_rotate_right and is_state(mode_entity, 'off') }}"
         sequence:
           - service: light.turn_on
             target:
-              entity_id: "{{ target_light }}"
+              entity_id: !input target_light
             data:
-              brightness_step_pct: "{{ b_step }}"
+              brightness_step_pct: !input brightness_step
               transition: 0.2
 
-      # 4. Rotate Left -> Brightness DOWN
       - conditions:
           - condition: template
-            value_template: "{{ payload_action == act_left and is_state(mode_helper, 'off') }}"
+            value_template: "{{ action_name == !input action_rotate_left and is_state(mode_entity, 'off') }}"
         sequence:
           - service: light.turn_on
             target:
-              entity_id: "{{ target_light }}"
+              entity_id: !input target_light
             data:
-              brightness_step_pct: "{{ -b_step }}"
+              brightness_step_pct: "{{ 0 - brightness_step }}"
               transition: 0.2
 
-      # 5. Rotate Right -> RGB Hue UP
       - conditions:
           - condition: template
-            value_template: "{{ payload_action == act_right and is_state(mode_helper, 'on') }}"
+            value_template: "{{ action_name == !input action_rotate_right and is_state(mode_entity, 'on') }}"
         sequence:
           - service: light.turn_on
             target:
-              entity_id: "{{ target_light }}"
+              entity_id: !input target_light
             data:
               effect: Solid
-          - service: light.turn_on
-            target:
-              entity_id: "{{ target_light }}"
-            data:
               hs_color:
-                - "{{ ((((state_attr(target_light, 'hs_color') or [0, 100])[0] | float(0)) + h_step) % 360) }}"
-                - "{{ (state_attr(target_light, 'hs_color') or [0, 100])[1] | float(100) }}"
+                - "{{ ((((state_attr(target, 'hs_color') or [0, 100])[0] | float(0)) + color_step) % 360) }}"
+                - "{{ (state_attr(target, 'hs_color') or [0, 100])[1] | float(100) }}"
               transition: 0.2
 
-      # 6. Rotate Left -> RGB Hue DOWN
       - conditions:
           - condition: template
-            value_template: "{{ payload_action == act_left and is_state(mode_helper, 'on') }}"
+            value_template: "{{ action_name == !input action_rotate_left and is_state(mode_entity, 'on') }}"
         sequence:
           - service: light.turn_on
             target:
-              entity_id: "{{ target_light }}"
+              entity_id: !input target_light
             data:
               effect: Solid
-          - service: light.turn_on
-            target:
-              entity_id: "{{ target_light }}"
-            data:
               hs_color:
-                - "{{ ((((state_attr(target_light, 'hs_color') or [0, 100])[0] | float(0)) - h_step) % 360) }}"
-                - "{{ (state_attr(target_light, 'hs_color') or [0, 100])[1] | float(100) }}"
+                - "{{ ((((state_attr(target, 'hs_color') or [0, 100])[0] | float(0)) - color_step) % 360) }}"
+                - "{{ (state_attr(target, 'hs_color') or [0, 100])[1] | float(100) }}"
               transition: 0.2
