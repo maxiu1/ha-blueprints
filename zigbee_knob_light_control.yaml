@@ -28,25 +28,25 @@ blueprint:
     action_toggle:
       name: Action - Single Press (On/Off)
       description: MQTT action payload for single press.
-      default: single
+      default: toggle
       selector:
         text:
     action_mode_switch:
       name: Action - Double Press (Switch Mode)
       description: MQTT action payload for double press.
-      default: double
+      default: doubble
       selector:
         text:
     action_rotate_right:
       name: Action - Rotate Right (Increase)
       description: MQTT action payload for clockwise rotation.
-      default: rotate_right
+      default: brightness_step_up
       selector:
         text:
     action_rotate_left:
       name: Action - Rotate Left (Decrease)
       description: MQTT action payload for counter-clockwise rotation.
-      default: rotate_left
+      default: brightness_step_down
       selector:
         text:
     brightness_step:
