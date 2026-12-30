@@ -19,10 +19,14 @@ blueprint:
           domain: light
     mode_helper:
       name: Brightness/Color Mode Helper
-      description: Input boolean; off means brightness, on means color.
+      description: >
+        Input boolean (off=brightness, on=color) or input select
+        (Brightness/Color).
       selector:
         entity:
-          domain: input_boolean
+          domain:
+            - input_boolean
+            - input_select
     action_toggle:
       name: Toggle Action
       default: toggle
@@ -70,10 +74,15 @@ trigger:
 variables:
   action_name: >-
     {{
-      trigger.payload_json.action
-      | default(trigger.payload_json.event, true)
-      | default(trigger.payload_json.type, true)
-      | default('')
+      (
+        trigger.payload_json.action
+        | default(trigger.payload_json.event, true)
+        | default(trigger.payload_json.type, true)
+        | default(trigger.payload | trim, true)
+      )
+      | string
+      | lower
+      | trim
     }}
   target: !input target_light
   mode_entity: !input mode_helper
@@ -83,6 +92,26 @@ variables:
   act_rotate_left: !input action_rotate_left
   brightness_step: !input brightness_step
   color_step: !input hue_step
+  mode_is_color: >-
+    {{
+      (
+        mode_entity.startswith('input_boolean.')
+        and is_state(mode_entity, 'on')
+      )
+      or
+      (
+        mode_entity.startswith('input_select.')
+        and (states(mode_entity) | lower) in ['color', 'hue', 'rgb']
+      )
+    }}
+  current_hue: >-
+    {{
+      (
+        (state_attr(target, 'hs_color') or [0, 100])[0]
+        | float(0)
+      )
+      % 360
+    }}
 
 condition:
   - condition: template
@@ -92,7 +121,7 @@ action:
   - choose:
       - conditions:
           - condition: template
-            value_template: "{{ action_name == act_toggle }}"
+            value_template: "{{ action_name == (act_toggle | lower) }}"
         sequence:
           - service: light.toggle
             target:
@@ -100,15 +129,25 @@ action:
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == act_mode_switch }}"
+            value_template: "{{ action_name in [act_mode_switch | lower, 'triple', '3', '3_single', 'triple_press', 'button_triple'] }}"
         sequence:
-          - service: input_boolean.toggle
-            target:
-              entity_id: !input mode_helper
+          - if:
+              - condition: template
+                value_template: "{{ mode_entity.startswith('input_boolean.') }}"
+            then:
+              - service: input_boolean.toggle
+                target:
+                  entity_id: "{{ mode_entity }}"
+            else:
+              - service: input_select.select_option
+                target:
+                  entity_id: "{{ mode_entity }}"
+                data:
+                  option: "{{ 'Brightness' if mode_is_color else 'Color' }}"
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == act_rotate_right and is_state(mode_entity, 'off') }}"
+            value_template: "{{ action_name == (act_rotate_right | lower) and not (mode_is_color | bool) }}"
         sequence:
           - service: light.turn_on
             target:
@@ -119,7 +158,7 @@ action:
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == act_rotate_left and is_state(mode_entity, 'off') }}"
+            value_template: "{{ action_name == (act_rotate_left | lower) and not (mode_is_color | bool) }}"
         sequence:
           - service: light.turn_on
             target:
@@ -130,7 +169,7 @@ action:
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == act_rotate_right and is_state(mode_entity, 'on') }}"
+            value_template: "{{ action_name == (act_rotate_right | lower) and (mode_is_color | bool) }}"
         sequence:
           - service: light.turn_on
             target:
@@ -138,13 +177,13 @@ action:
             data:
               effect: Solid
               hs_color:
-                - "{{ ((((state_attr(target, 'hs_color') or [0, 100])[0] | float(0)) + color_step) % 360) }}"
-                - "{{ (state_attr(target, 'hs_color') or [0, 100])[1] | float(100) }}"
+                - "{{ ((current_hue + (color_step | float)) % 360) }}"
+                - 100
               transition: 0.2
 
       - conditions:
           - condition: template
-            value_template: "{{ action_name == act_rotate_left and is_state(mode_entity, 'on') }}"
+            value_template: "{{ action_name == (act_rotate_left | lower) and (mode_is_color | bool) }}"
         sequence:
           - service: light.turn_on
             target:
@@ -152,6 +191,6 @@ action:
             data:
               effect: Solid
               hs_color:
-                - "{{ ((((state_attr(target, 'hs_color') or [0, 100])[0] | float(0)) - color_step) % 360) }}"
-                - "{{ (state_attr(target, 'hs_color') or [0, 100])[1] | float(100) }}"
+                - "{{ ((current_hue - (color_step | float)) % 360) }}"
+                - 100
               transition: 0.2
