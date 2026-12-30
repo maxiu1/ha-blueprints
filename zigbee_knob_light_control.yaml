@@ -2,7 +2,7 @@ blueprint:
   name: Zigbee Knob - WLED RGB Light
   description: >
     Control an RGB light with a Zigbee2MQTT rotary knob.
-    Press toggles the light. Double press switches between brightness and color mode.
+    Press toggles the light. Triple press switches between brightness and color mode.
     Rotate to adjust brightness or cycle the RGB hue.
   domain: automation
   input:
@@ -29,8 +29,8 @@ blueprint:
       selector:
         text:
     action_mode_switch:
-      name: Double-Press Action
-      default: doubble
+      name: Triple-Press Action
+      default: triple
       selector:
         text:
     action_rotate_right:
@@ -68,7 +68,13 @@ trigger:
     topic: !input mqtt_topic
 
 variables:
-  action_name: "{{ trigger.payload_json.action | default('') }}"
+  action_name: >-
+    {{
+      trigger.payload_json.action
+      | default(trigger.payload_json.event, true)
+      | default(trigger.payload_json.type, true)
+      | default('')
+    }}
   target: !input target_light
   mode_entity: !input mode_helper
   act_toggle: !input action_toggle
